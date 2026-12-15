@@ -1,12 +1,16 @@
-# 仿真与求解器性能核验 · Benchmark evidence
+# Simulation benchmark ledger
 
-**评审一项加速结果，先看基线、误差和计时范围。** 一次 GPU 共轭梯度求解中，迭代器报告的残差为 `9.70e-11`，代回原矩阵却得到 `2.26e-10`。同样以 `1e-10` 验收，前者通过、后者失败。[原始失败记录](https://github.com/cccjj55/fem-diffusion-cuda/blob/main/docs/strict_800.csv)说明了为什么历史求解段加速比不能直接代表同等精度下的端到端收益。
+A collection of ten performance records for robotics simulators and numerical solvers. Each entry links a workload and hardware configuration to its source, with separate labels for published results, third-party reproductions and local measurements.
 
-我为每条记录保存工作负载、硬件、来源和证据类别，用 Python 从 YAML 生成下图。CI 检查重复编号、缺失链接、本地测量的产物字段和图表是否同步。来源标签说明证据来自哪里，脚本不对第三方数字背书。
+![Simulation and solver records grouped by evidence source](docs/claims_overview.svg)
 
-![按证据来源汇总的仿真与求解器数据](docs/claims_overview.svg)
+[Benchmark data](data/claims.yaml) · [Evidence rules](docs/evidence-rules.md) · [Record validator](scripts/check_claims.py) · [Chart generator](scripts/render_svg.py)
 
-[10 条结构化记录](data/claims.yaml) · [标签规则](docs/evidence-rules.md) · [检查程序](scripts/check_claims.py) · [绘图脚本](scripts/render_svg.py)
+## Verification example
+
+In a [CUDA conjugate gradient run](https://github.com/cccjj55/fem-diffusion-cuda/blob/main/docs/strict_800.csv), the solver reported a relative residual of `9.70e-11`. Recomputing it from the original matrix gave `2.26e-10`, above the `1e-10` tolerance. The historical speedup covers the solve phase alone. An end-to-end comparison at equal accuracy requires a run that passes the independent check.
+
+## Reproduce the ledger
 
 ```bash
 python -m pip install pyyaml
@@ -15,64 +19,54 @@ python -m unittest discover -s tests
 python scripts/render_svg.py
 ```
 
-## How to read a row
+CI checks for duplicate IDs, missing source links, absent artifacts on local measurements and differences between the data and chart. The checks validate the records. Independent replication is tracked separately.
+
+## Evidence labels
 
 | label | meaning |
 | --- | --- |
-| `UPSTREAM` | quoted from the project's paper or README; no independent replication recorded here |
-| `3P` | reproduced by a third party, with their hardware and version recorded |
-| `MEASURED` | measured by a maintainer of this repo, with the artifact committed |
+| `UPSTREAM` | Reported in the original paper or README. No independent replication is recorded here. |
+| `3P` | Reproduced by a third party with documented hardware and software versions. |
+| `MEASURED` | Measured by a project maintainer with a committed result file. |
 
-A row without a hardware field is not a row. A "faster" without a baseline is not a claim.
+Record the hardware and baseline alongside any speedup. Mark unknown hardware details explicitly.
 
----
-
-## 1. Parallel simulation: what the sources say
+## Parallel simulation results
 
 | engine | task | claim (as published) | hardware in the source | source | label |
 | --- | --- | --- | --- | --- | --- |
 | Isaac Gym | ANYmal locomotion (PPO) | flat terrain trained **under 4 min**, uneven terrain **~20 min** | single workstation GPU (source does not pin the model) | Rudin et al., CoRL 2021, [arXiv:2109.11978](https://arxiv.org/abs/2109.11978) | `UPSTREAM` |
 | Isaac Gym | general RL training | **2–3 orders of magnitude** faster than CPU-sim + GPU-network setups | single GPU | Makoviychuk et al., [arXiv:2108.10470](https://arxiv.org/abs/2108.10470) | `UPSTREAM` |
 | MuJoCo Playground (MJX) | quadrupeds, humanoids, hands, arms | "train policies **in minutes** on a single GPU", zero-shot sim-to-real | single GPU (model not pinned in the abstract) | Zakka et al., [arXiv:2502.08844](https://arxiv.org/abs/2502.08844) | `UPSTREAM` |
-| MuJoCo / MJX (cart-pole) | throughput microbenchmark | MuJoCo CPU **212k** env-steps/s; MJX on CPU **522k** at 64 envs; MJX scales with env count, the Python loop does not | WSL2, CPU only (historical chart) | [sim-dt-pareto](https://github.com/cccjj55/sim-dt-pareto) | `MEASURED` |
+| MuJoCo / MJX (cart-pole) | throughput microbenchmark | MuJoCo CPU **212k** env-steps/s / MJX on CPU **522k** at 64 envs / MJX scales with env count, the Python loop does not | WSL2, CPU only (historical chart) | [sim-dt-pareto](https://github.com/cccjj55/sim-dt-pareto) | `MEASURED` |
 | EnvPool (C++ threadpool) | MuJoCo `Ant-v3` | **~3M** raw simulation steps/sec (~20× over Python subprocess baseline) | NVIDIA DGX-A100 (256 CPU cores) | [sail-sg/envpool](https://github.com/sail-sg/envpool#readme) ([arXiv:2206.10558](https://arxiv.org/abs/2206.10558)) | `UPSTREAM` |
-| MuJoCo 4.0.1 (Python vs MP vs `mujoco.rollout` vs C++ OpenMP) | 1-body & 12-body chains (48 tasks × 4k steps) | `1body`: py serial 968k/s, threads w=12 51k/s (0.05×), `proc_reuse` 5.43M/s, C++ OpenMP **10.75M/s (11.11×)**; `12body`: 104k → **566k–587k/s** | Intel i7-14650HX (WSL2, 6 physical cores / 12 threads), gcc 16.2.0 | [mujoco-omp-rollout v1.1.0](https://github.com/cccjj55/mujoco-omp-rollout) | `MEASURED` |
+| MuJoCo 4.0.1 (Python vs MP vs `mujoco.rollout` vs C++ OpenMP) | 1-body & 12-body chains (48 tasks × 4k steps) | `1body`: py serial 968k/s, threads w=12 51k/s (0.05×), `proc_reuse` 5.43M/s, C++ OpenMP **10.75M/s (11.11×)**, `12body`: 104k → **566k–587k/s** | Intel i7-14650HX (WSL2, 6 physical cores / 12 threads), gcc 16.2.0 | [mujoco-omp-rollout v1.1.0](https://github.com/cccjj55/mujoco-omp-rollout) | `MEASURED` |
 
 Two recent reruns are also recorded in the YAML. [MuJoCo cart–pole](https://github.com/cccjj55/sim-dt-pareto/blob/main/results/accuracy.csv) compares 201 aligned sample times. [The CUDA coverage probe](https://github.com/cccjj55/cuda-omp-roofline/blob/main/docs/probe96.csv) captures a false pass when a preceding kernel left correct values in the output buffer.
 
-Two observations from the published results:
+The cited training times depend on the task and accelerator. Several abstracts omit the exact GPU model. In the cart-pole CPU runs, increasing the batch from 8 to 64 environments changed the Python loop from 209k to 212k steps/s, while MJX throughput increased by 1.5× to 2.5×. The execution model matters when choosing a baseline.
 
-1. **"Minutes" claims are about a specific task on a specific GPU.** None of the abstracts pin the GPU model,
-   which is exactly why the numbers are hard to reuse.
-2. **The bottleneck is not always the physics.** In my own cart-pole run, the CPU baseline was flat from 8 to 64
-   environments (209k → 212k env-steps/s) while MJX grew 1.5×–2.5× — the Python loop, not the integrator,
-   was the limit. A GPU claim measured against a Python loop says little about the GPU.
-
----
-
-## 2. Engines, and what each is actually good at
+## Simulation engines
 
 | engine | model | best at | watch out |
 | --- | --- | --- | --- |
-| [MuJoCo](https://github.com/google-deepmind/mujoco) / [MJX](https://github.com/google-deepmind/mujoco/tree/main/mjx) | CPU / JAX-on-GPU | contact-rich manipulation, fast single-env iteration, MJX for batched training | MJX recompiles per shape change; not a drop-in for large scenes |
+| [MuJoCo](https://github.com/google-deepmind/mujoco) / [MJX](https://github.com/google-deepmind/mujoco/tree/main/mjx) | CPU / JAX-on-GPU | contact-rich manipulation, fast single-env iteration, MJX for batched training | MJX recompiles per shape change / not a drop-in for large scenes |
 | [Isaac Sim](https://github.com/isaac-sim/IsaacSim) / [Isaac Lab](https://github.com/isaac-sim/IsaacLab) | PhysX 5 on GPU | photoreal sensors, thousands of envs, legged RL at scale | install weight, GPU memory, version churn |
-| [Gazebo](https://github.com/gazebosim/gz-sim) (Harmonic/Ionic) | ODE/DART/Bullet | ROS integration, sensor plugins, reproducible CI worlds | throughput per env is low; not built for 10k envs |
+| [Gazebo](https://github.com/gazebosim/gz-sim) (Harmonic/Ionic) | ODE/DART/Bullet | ROS integration, sensor plugins, reproducible CI worlds | throughput per env is low / not built for 10k envs |
 | [Brax](https://github.com/google/brax) | JAX | differentiable / batched RL research | model authoring is MJCF/URDF-adjacent, ecosystem smaller |
-| [Genesis](https://github.com/Genesis-Embodied-AI/Genesis) | custom | very fast claims, broad feature list | young project; treat performance claims as unverified until versioned |
+| [Genesis](https://github.com/Genesis-Embodied-AI/Genesis) | custom | very fast claims, broad feature list | young project / treat performance claims as unverified until versioned |
 | [PyBullet](https://github.com/bulletphysics/bullet3) | CPU | quick scripts, education, legacy benchmark suites | no long-term roadmap |
 | [Drake](https://github.com/RobotLocomotion/drake) | CPU | contact mechanics, optimization-based control, verification | not a throughput play |
 
 ---
 
-## 3. Quadruped locomotion and navigation simulation
-
-Starting points that are actually runnable, in the order I would read them.
+## Quadruped locomotion and navigation
 
 **Training a gait**
 
-| resource | what it gives you | note |
+| Resource | Implementation | Notes |
 | --- | --- | --- |
-| [legged_gym](https://github.com/leggedrobotics/legged_gym) | Isaac Gym training code for ANYmal, terrain curriculum | the paper behind the "4 minutes" claim; code matches |
+| [legged_gym](https://github.com/leggedrobotics/legged_gym) | Isaac Gym training code for ANYmal, terrain curriculum | the paper behind the "4 minutes" claim / code matches |
 | [IsaacLab](https://github.com/isaac-sim/IsaacLab) | successor stack, many legged tasks, manager-based configs | heavier, actively maintained |
 | [MuJoCo Playground](https://github.com/google-deepmind/mujoco_playground) | MJX training for quadrupeds (Go1/Go2-class), `pip install playground` | smallest path from zero to a walking policy |
 | [unitree_rl_gym](https://github.com/unitreerobotics/unitree_rl_gym) | Unitree Go2/A1/H1 environments, sim2sim scripts | pairs with `unitree_mujoco` for policy transfer checks |
@@ -80,13 +74,13 @@ Starting points that are actually runnable, in the order I would read them.
 
 **Navigating terrain**
 
-| resource | what it gives you |
+| Resource | Application |
 | --- | --- |
 | [elevation_mapping_cupy](https://github.com/leggedrobotics/elevation_mapping_cupy) | GPU elevation maps from depth, used in legged navigation stacks |
 | [Nav2](https://github.com/ros-navigation/navigation2) | costmaps, planners, recovery behaviours — works for quadrupeds once a proper footprint and terrain layer exist |
 | [grid_map](https://github.com/ANYbotics/grid_map) | 2.5D terrain representation, the usual glue between perception and planning |
 
-**Reading, not running**
+**Research papers**
 
 - Rudin et al. 2021 ([arXiv:2109.11978](https://arxiv.org/abs/2109.11978)) — the massively-parallel recipe and its curriculum.
 - Lee et al., "Learning quadrupedal locomotion over challenging terrain" (Science Robotics 2020) — teacher-student, terrain perception.
@@ -95,24 +89,20 @@ Starting points that are actually runnable, in the order I would read them.
 
 ---
 
-## 4. How to read a speedup (six questions)
+## Benchmark metadata
 
-Before you put a number in a slide, answer these. If any answer is "don't know", the number is decoration.
+| Field | Record |
+| --- | --- |
+| Baseline | Implementation and configuration used as the denominator |
+| Hardware | Processor or GPU model, device count and memory |
+| Version | Package release or commit hash |
+| Workload | Task, environment count, degrees of freedom, scene complexity and reset policy |
+| Metric | Units, timing boundaries, accuracy target and stopping criterion |
+| Variation | Sample count, warmup policy, median and spread |
 
-1. **Baseline what?** A speedup exists only against a named alternative. "10× faster" without a baseline is a mood.
-2. **On which hardware?** The same code moves 3× between a laptop 4070 and an A100. GPU model, count, memory.
-3. **Which version?** Physics engines change contact solvers between minor releases. Commit hash or version tag.
-4. **What task and scene size?** 4k envs of cart-pole and 4k envs of a 20-DoF quadruped on rough terrain are not the same measurement.
-5. **Which metric?** env-steps/s, wall-clock-to-reward, samples-to-threshold, and real-time factor are four different numbers. A paper that reports one and you quote another is a mismatch, not a result.
-6. **How noisy?** One run is an anecdote. Best-of-three without spread is still an anecdote.
+## Quadruped simulation suites
 
-A useful habit: whenever you read "X is N× faster", write down what question 1 through 5 would need to be true.
-Most of the time you cannot fill them in, and that tells you how much weight the claim can carry.
-
-## 5. Quadruped simulation suites at a glance
-
-Descriptive, not ranked. "Sim2real" means the suite ships an actuator model, latency model or domain randomisation
-that the authors used on hardware.
+The sim-to-real column lists the actuator, latency or domain randomization techniques documented for each suite.
 
 | suite | engine | tasks | sim2real support | notes |
 | --- | --- | --- | --- | --- |
@@ -122,52 +112,27 @@ that the authors used on hardware.
 | [unitree_rl_gym](https://github.com/unitreerobotics/unitree_rl_gym) | Isaac Gym | Go2 / A1 / H1 | ships sim2sim scripts (Isaac to MuJoCo) | the sim2sim path is the useful part |
 | [walk-these-ways](https://github.com/Improbable-AI/walk-these-ways) | Isaac Gym | rapid locomotion adaptation, teacher-student | privileged training + adaptation module | good reading for privileged learning |
 
-Pick by what you need to prove, not by stars: to prove *throughput*, MuJoCo Playground gets you to a running
-number in one evening; to prove *sim2real discipline*, legged_gym or walk-these-ways show the whole pipeline.
+## Control loop timing
 
-## 6. Motion control: where the milliseconds actually go
+At 1 kHz, a control cycle has 1 ms for sensor acquisition, data transfer, computation and command output. With 8N1 framing at 115,200 baud, 20 bytes take about 1.74 ms on the wire. Record tail latency and missed deadlines alongside the mean. Include the scheduling policy and kernel configuration when comparing jitter.
 
-Real-time loops are the part of this field where claims age fastest and matter most.
+[Servo Frame Probe](https://github.com/cccjj55/servo-frame-probe) demonstrates the analysis using synthetic logs. The example does not measure a physical controller.
 
-- A 1 kHz loop has a 1 ms budget. A single missed deadline is a torque spike, not a slow frame.
-- Typical end-to-end budget, in the order it is usually spent: sensor read → fieldbus transfer → controller compute →
-  command write. On EtherCAT the frame itself is tens of microseconds; on a 115200 serial link a 20-byte frame is
-  already ~1.7 ms, which blows the budget before any control code runs.
-- `SCHED_FIFO` removes CFS scheduling noise but not interrupt or SMI jitter; `PREEMPT_RT` removes most of the rest.
-  Measure `P99` and `max`, not the mean — the mean is always fine.
+## Open measurements
 
-Measured jitter numbers from this account live in [servo-frame-probe](https://github.com/cccjj55/servo-frame-probe)
+The following workloads need independent runs with a reproducible log, command and hardware model.
 
-## Wanted rows (`good first issue`)
-
-If you already have a reproducible log (`yaml` / `csv` / `json` + exact command + GPU/CPU model), PRs and issues are very welcome for these open gaps:
-
-| category | engine / solver | what is missing (`3P` or `MEASURED`) | issue template |
+| Category | Engine or solver | Requested experiment (`3P` or `MEASURED`) | Issue template |
 | --- | --- | --- | --- |
 | Physics rollout | **MuJoCo MJX (CUDA)** | `sim-dt-pareto` cart-pole & humanoid `--device cuda` env-steps/s on Ada / Blackwell / Hopper GPUs | [submit a number](https://github.com/cccjj55/sim-claims-ledger/issues/new?template=submit-a-number.yml) |
 | Physics rollout | **Isaac Lab / PhysX 5** | Same cart-pole / Ant task with explicit `dt`, `substeps`, and reset cost separated | [submit a number](https://github.com/cccjj55/sim-claims-ledger/issues/new?template=submit-a-number.yml) |
 | Physics rollout | **Genesis** | Multi-GPU & contact-rich manipulation FPS with exact scene / solver iterations | [submit a number](https://github.com/cccjj55/sim-claims-ledger/issues/new?template=submit-a-number.yml) |
 | Sparse CAE | **FEM / Halo solvers** | `fem-diffusion-cuda --graded --precond` (`nx=400/800`) and `jacobi-halo-mpi` (`isend` vs `sendrecv`) across multi-node or AMD EPYC hosts | [submit a number](https://github.com/cccjj55/sim-claims-ledger/issues/new?template=submit-a-number.yml) |
-and are labelled there as synthetic until a board is attached.
-
----
-
-## 7. What this repo refuses to do
-
-- Quote a speedup without the baseline it was measured against.
-- Quote a throughput without the hardware.
-- Present an upstream claim as a reproduction.
-- Rank engines by one number. A simulator that trains a policy in four minutes and cannot reproduce a contact
-  sequence is not "faster" in any useful sense.
-
----
 
 ## Contributing
 
-If you have a number with a source, a hardware line and a version, open an issue using the *submit a number*
-template. The bar is in [docs/evidence-rules.md](docs/evidence-rules.md). Contradicting rows are welcome —
-a `3P` row that disagrees with an `UPSTREAM` row is the most valuable thing this repo can hold.
+Use the [submission form](https://github.com/cccjj55/sim-claims-ledger/issues/new?template=submit-a-number.yml) and follow the [evidence rules](docs/evidence-rules.md). Include the source, version, workload, hardware, baseline and measurement artifacts. A reproduction that disagrees with a published result is useful when both configurations are documented.
 
 ## License
 
-MIT for the text and tables. Quoted numbers remain the property of their sources; each row links to one.
+The [MIT license](LICENSE) covers the text and tables. Each quoted measurement links to its original source.
