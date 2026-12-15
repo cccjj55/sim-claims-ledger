@@ -31,14 +31,14 @@ CI checks for duplicate IDs, missing source links, absent artifacts on local mea
 
 Record the hardware and baseline alongside any speedup. Mark unknown hardware details explicitly.
 
-## Parallel simulation results
+## 1. Parallel simulation: CPU and GPU benchmarks
 
 | engine | task | claim (as published) | hardware in the source | source | label |
 | --- | --- | --- | --- | --- | --- |
 | Isaac Gym | ANYmal locomotion (PPO) | flat terrain trained **under 4 min**, uneven terrain **~20 min** | single workstation GPU (source does not pin the model) | Rudin et al., CoRL 2021, [arXiv:2109.11978](https://arxiv.org/abs/2109.11978) | `UPSTREAM` |
 | Isaac Gym | general RL training | **2–3 orders of magnitude** faster than CPU-sim + GPU-network setups | single GPU | Makoviychuk et al., [arXiv:2108.10470](https://arxiv.org/abs/2108.10470) | `UPSTREAM` |
 | MuJoCo Playground (MJX) | quadrupeds, humanoids, hands, arms | "train policies **in minutes** on a single GPU", zero-shot sim-to-real | single GPU (model not pinned in the abstract) | Zakka et al., [arXiv:2502.08844](https://arxiv.org/abs/2502.08844) | `UPSTREAM` |
-| MuJoCo / MJX (cart-pole) | throughput microbenchmark | MuJoCo CPU **212k** env-steps/s / MJX on CPU **522k** at 64 envs / MJX scales with env count, the Python loop does not | WSL2, CPU only (historical chart) | [sim-dt-pareto](https://github.com/cccjj55/sim-dt-pareto) | `MEASURED` |
+| MuJoCo / MJX (cart-pole) | throughput microbenchmark | At 64 environments, MuJoCo reached **212k** and MJX reached **522k** environment steps/s on CPU. | WSL2, CPU only (historical chart) | [sim-dt-pareto](https://github.com/cccjj55/sim-dt-pareto) | `MEASURED` |
 | EnvPool (C++ threadpool) | MuJoCo `Ant-v3` | **~3M** raw simulation steps/sec (~20× over Python subprocess baseline) | NVIDIA DGX-A100 (256 CPU cores) | [sail-sg/envpool](https://github.com/sail-sg/envpool#readme) ([arXiv:2206.10558](https://arxiv.org/abs/2206.10558)) | `UPSTREAM` |
 | MuJoCo 4.0.1 (Python vs MP vs `mujoco.rollout` vs C++ OpenMP) | 1-body & 12-body chains (48 tasks × 4k steps) | `1body`: py serial 968k/s, threads w=12 51k/s (0.05×), `proc_reuse` 5.43M/s, C++ OpenMP **10.75M/s (11.11×)**, `12body`: 104k → **566k–587k/s** | Intel i7-14650HX (WSL2, 6 physical cores / 12 threads), gcc 16.2.0 | [mujoco-omp-rollout v1.1.0](https://github.com/cccjj55/mujoco-omp-rollout) | `MEASURED` |
 
@@ -46,29 +46,29 @@ Two recent reruns are also recorded in the YAML. [MuJoCo cart–pole](https://gi
 
 The cited training times depend on the task and accelerator. Several abstracts omit the exact GPU model. In the cart-pole CPU runs, increasing the batch from 8 to 64 environments changed the Python loop from 209k to 212k steps/s, while MJX throughput increased by 1.5× to 2.5×. The execution model matters when choosing a baseline.
 
-## Simulation engines
+## 2. Simulation engines
 
 | engine | model | best at | watch out |
 | --- | --- | --- | --- |
-| [MuJoCo](https://github.com/google-deepmind/mujoco) / [MJX](https://github.com/google-deepmind/mujoco/tree/main/mjx) | CPU / JAX-on-GPU | contact-rich manipulation, fast single-env iteration, MJX for batched training | MJX recompiles per shape change / not a drop-in for large scenes |
+| [MuJoCo](https://github.com/google-deepmind/mujoco) / [MJX](https://github.com/google-deepmind/mujoco/tree/main/mjx) | CPU / JAX-on-GPU | contact-rich manipulation, fast single-env iteration, MJX for batched training | Changing array shapes can trigger MJX recompilation. |
 | [Isaac Sim](https://github.com/isaac-sim/IsaacSim) / [Isaac Lab](https://github.com/isaac-sim/IsaacLab) | PhysX 5 on GPU | photoreal sensors, thousands of envs, legged RL at scale | install weight, GPU memory, version churn |
-| [Gazebo](https://github.com/gazebosim/gz-sim) (Harmonic/Ionic) | ODE/DART/Bullet | ROS integration, sensor plugins, reproducible CI worlds | throughput per env is low / not built for 10k envs |
+| [Gazebo](https://github.com/gazebosim/gz-sim) (Harmonic/Ionic) | ODE/DART/Bullet | ROS integration, sensor plugins, reproducible CI worlds | Measure throughput at the intended environment count. |
 | [Brax](https://github.com/google/brax) | JAX | differentiable / batched RL research | model authoring is MJCF/URDF-adjacent, ecosystem smaller |
-| [Genesis](https://github.com/Genesis-Embodied-AI/Genesis) | custom | very fast claims, broad feature list | young project / treat performance claims as unverified until versioned |
+| [Genesis](https://github.com/Genesis-Embodied-AI/Genesis) | custom | multi-physics simulation | Record the software version and solver settings. |
 | [PyBullet](https://github.com/bulletphysics/bullet3) | CPU | quick scripts, education, legacy benchmark suites | no long-term roadmap |
 | [Drake](https://github.com/RobotLocomotion/drake) | CPU | contact mechanics, optimization-based control, verification | not a throughput play |
 
 ---
 
-## Quadruped locomotion and navigation
+## 3. Quadruped locomotion and navigation
 
 **Training a gait**
 
 | Resource | Implementation | Notes |
 | --- | --- | --- |
-| [legged_gym](https://github.com/leggedrobotics/legged_gym) | Isaac Gym training code for ANYmal, terrain curriculum | the paper behind the "4 minutes" claim / code matches |
+| [legged_gym](https://github.com/leggedrobotics/legged_gym) | Isaac Gym training code for ANYmal, terrain curriculum | Training implementation for the published four-minute result |
 | [IsaacLab](https://github.com/isaac-sim/IsaacLab) | successor stack, many legged tasks, manager-based configs | heavier, actively maintained |
-| [MuJoCo Playground](https://github.com/google-deepmind/mujoco_playground) | MJX training for quadrupeds (Go1/Go2-class), `pip install playground` | smallest path from zero to a walking policy |
+| [MuJoCo Playground](https://github.com/google-deepmind/mujoco_playground) | MJX training for quadrupeds (Go1/Go2-class), `pip install playground` | Includes locomotion examples |
 | [unitree_rl_gym](https://github.com/unitreerobotics/unitree_rl_gym) | Unitree Go2/A1/H1 environments, sim2sim scripts | pairs with `unitree_mujoco` for policy transfer checks |
 | [walk-these-ways](https://github.com/Improbable-AI/walk-these-ways) | rapid locomotion adaptation, teacher-student | good reading for privileged training |
 
@@ -89,7 +89,7 @@ The cited training times depend on the task and accelerator. Several abstracts o
 
 ---
 
-## Benchmark metadata
+## 4. Benchmark metadata
 
 | Field | Record |
 | --- | --- |
@@ -100,7 +100,7 @@ The cited training times depend on the task and accelerator. Several abstracts o
 | Metric | Units, timing boundaries, accuracy target and stopping criterion |
 | Variation | Sample count, warmup policy, median and spread |
 
-## Quadruped simulation suites
+## 5. Quadruped simulation suites
 
 The sim-to-real column lists the actuator, latency or domain randomization techniques documented for each suite.
 
@@ -109,10 +109,10 @@ The sim-to-real column lists the actuator, latency or domain randomization techn
 | [legged_gym](https://github.com/leggedrobotics/legged_gym) | Isaac Gym | ANYmal / Cassie / A1 locomotion, terrain curriculum | actuator network + terrain curriculum from the paper | smallest readable codebase for the 4-minute result |
 | [IsaacLab](https://github.com/isaac-sim/IsaacLab) | Isaac Sim (PhysX 5) | legged, manipulators, sensors, many envs | yes, plus sensor simulation | heavier install, actively maintained |
 | [MuJoCo Playground](https://github.com/google-deepmind/mujoco_playground) | MJX | quadruped, humanoid, hands, arms | actuator + latency modelling in the task configs | `pip install playground`, lowest setup cost |
-| [unitree_rl_gym](https://github.com/unitreerobotics/unitree_rl_gym) | Isaac Gym | Go2 / A1 / H1 | ships sim2sim scripts (Isaac to MuJoCo) | the sim2sim path is the useful part |
+| [unitree_rl_gym](https://github.com/unitreerobotics/unitree_rl_gym) | Isaac Gym | Go2 / A1 / H1 | ships sim2sim scripts (Isaac to MuJoCo) | Compare controller transfer across engines |
 | [walk-these-ways](https://github.com/Improbable-AI/walk-these-ways) | Isaac Gym | rapid locomotion adaptation, teacher-student | privileged training + adaptation module | good reading for privileged learning |
 
-## Control loop timing
+## 6. Control loop timing
 
 At 1 kHz, a control cycle has 1 ms for sensor acquisition, data transfer, computation and command output. With 8N1 framing at 115,200 baud, 20 bytes take about 1.74 ms on the wire. Record tail latency and missed deadlines alongside the mean. Include the scheduling policy and kernel configuration when comparing jitter.
 
