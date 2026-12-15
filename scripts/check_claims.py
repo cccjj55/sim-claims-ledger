@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 try:
     import yaml
@@ -39,9 +40,16 @@ def check(path: Path = Path("data/claims.yaml")) -> int:
                 problems.append(f"{where}: missing {key}")
         if c.get("label") not in LABELS:
             problems.append(f"{where}: label {c.get('label')!r} not in {sorted(LABELS)}")
-        url = (c.get("source") or {}).get("url", "")
-        if url and not url.startswith("http"):
-            problems.append(f"{where}: source.url is not a link ({url!r})")
+        source = c.get("source")
+        url = source.get("url") if isinstance(source, dict) else None
+        try:
+            parsed = urlsplit(url if isinstance(url, str) else "")
+            valid = (parsed.scheme in ("http", "https") and parsed.hostname
+                     and not any(ch.isspace() for ch in url))
+        except ValueError:
+            valid = False
+        if not valid:
+            problems.append(f"{where}: missing or invalid source.url ({url!r})")
         if c.get("label") == "MEASURED" and not c.get("artifact"):
             problems.append(f"{where}: MEASURED rows must name an artifact")
         if c.get("id") in seen:

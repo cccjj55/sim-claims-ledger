@@ -1,28 +1,25 @@
-# Robot simulation & legged locomotion: claims, sources, evidence
+# 仿真与求解器性能核验 · Benchmark evidence
 
-A table of **what upstream projects actually claim** about simulation throughput, training time and sim-to-real —
-with the hardware, the version and the link, and an honest column saying whether anyone has reproduced it.
+**评审一项加速结果，先看基线、误差和计时范围。** 一次 GPU 共轭梯度求解中，迭代器报告的残差为 `9.70e-11`，代回原矩阵却得到 `2.26e-10`。同样以 `1e-10` 验收，前者通过、后者失败。[原始失败记录](https://github.com/cccjj55/fem-diffusion-cuda/blob/main/docs/strict_800.csv)说明了为什么历史求解段加速比不能直接代表同等精度下的端到端收益。
 
-This is a curation repo. **None of the numbers in the tables below are mine.** They are quoted from papers and
-repositories, and every row carries the label `UPSTREAM` until a third party repeats the measurement.
-My own measurements live in [sim-dt-pareto](https://github.com/cccjj55/sim-dt-pareto),
-[mujoco-omp-rollout](https://github.com/cccjj55/mujoco-omp-rollout), [cuda-omp-roofline](https://github.com/cccjj55/cuda-omp-roofline), and [fem-diffusion-cuda](https://github.com/cccjj55/fem-diffusion-cuda), and are labelled `MEASURED`.
+我为每条记录保存工作负载、硬件、来源和证据类别，用 Python 从 YAML 生成下图。CI 检查重复编号、缺失链接、本地测量的产物字段和图表是否同步。来源标签说明证据来自哪里，脚本不对第三方数字背书。
 
-> Why this repo exists: when I switched from multiphysics CAE (COMSOL/FEM) into robot simulation, every README promised "100x faster" or "millions of steps/s" without saying which GPU, which `dt`, whether it included resets, or whether a contact-rich hand was inside. This ledger puts vendor quotes (`UPSTREAM`), third-party checks (`3P`), and my own repo artifacts (`MEASURED`) side by side so numbers never float away from their hardware and commit.
+![按证据来源汇总的仿真与求解器数据](docs/claims_overview.svg)
 
-![claims overview](docs/claims_overview.svg)
+[10 条结构化记录](data/claims.yaml) · [标签规则](docs/evidence-rules.md) · [检查程序](scripts/check_claims.py) · [绘图脚本](scripts/render_svg.py)
 
-Why bother: the field is full of "10× faster" with no baseline, no hardware and no version. A claim you can't
-trace is a claim you can't use in a design review. This repo keeps the traceable ones in one place and marks
-the rest as unverified.
-
----
+```bash
+python -m pip install pyyaml
+python scripts/check_claims.py
+python -m unittest discover -s tests
+python scripts/render_svg.py
+```
 
 ## How to read a row
 
 | label | meaning |
 | --- | --- |
-| `UPSTREAM` | quoted from the project's paper or README; nobody independent has repeated it |
+| `UPSTREAM` | quoted from the project's paper or README; no independent replication recorded here |
 | `3P` | reproduced by a third party, with their hardware and version recorded |
 | `MEASURED` | measured by a maintainer of this repo, with the artifact committed |
 
@@ -37,11 +34,13 @@ A row without a hardware field is not a row. A "faster" without a baseline is no
 | Isaac Gym | ANYmal locomotion (PPO) | flat terrain trained **under 4 min**, uneven terrain **~20 min** | single workstation GPU (source does not pin the model) | Rudin et al., CoRL 2021, [arXiv:2109.11978](https://arxiv.org/abs/2109.11978) | `UPSTREAM` |
 | Isaac Gym | general RL training | **2–3 orders of magnitude** faster than CPU-sim + GPU-network setups | single GPU | Makoviychuk et al., [arXiv:2108.10470](https://arxiv.org/abs/2108.10470) | `UPSTREAM` |
 | MuJoCo Playground (MJX) | quadrupeds, humanoids, hands, arms | "train policies **in minutes** on a single GPU", zero-shot sim-to-real | single GPU (model not pinned in the abstract) | Zakka et al., [arXiv:2502.08844](https://arxiv.org/abs/2502.08844) | `UPSTREAM` |
-| MuJoCo / MJX (cart-pole) | throughput microbenchmark | MuJoCo CPU **212k** env-steps/s; MJX on CPU **522k** at 64 envs; MJX scales with env count, the Python loop does not | RTX 5070 Ti Laptop 12 GB, WSL2, 24 cores | [sim-dt-pareto](https://github.com/cccjj55/sim-dt-pareto) | `MEASURED` |
+| MuJoCo / MJX (cart-pole) | throughput microbenchmark | MuJoCo CPU **212k** env-steps/s; MJX on CPU **522k** at 64 envs; MJX scales with env count, the Python loop does not | WSL2, CPU only (historical chart) | [sim-dt-pareto](https://github.com/cccjj55/sim-dt-pareto) | `MEASURED` |
 | EnvPool (C++ threadpool) | MuJoCo `Ant-v3` | **~3M** raw simulation steps/sec (~20× over Python subprocess baseline) | NVIDIA DGX-A100 (256 CPU cores) | [sail-sg/envpool](https://github.com/sail-sg/envpool#readme) ([arXiv:2206.10558](https://arxiv.org/abs/2206.10558)) | `UPSTREAM` |
 | MuJoCo 4.0.1 (Python vs MP vs `mujoco.rollout` vs C++ OpenMP) | 1-body & 12-body chains (48 tasks × 4k steps) | `1body`: py serial 968k/s, threads w=12 51k/s (0.05×), `proc_reuse` 5.43M/s, C++ OpenMP **10.75M/s (11.11×)**; `12body`: 104k → **566k–587k/s** | Intel i7-14650HX (WSL2, 6 physical cores / 12 threads), gcc 16.2.0 | [mujoco-omp-rollout v1.1.0](https://github.com/cccjj55/mujoco-omp-rollout) | `MEASURED` |
 
-Two things this table already shows, without running anything:
+Two recent reruns are also recorded in the YAML. [MuJoCo cart–pole](https://github.com/cccjj55/sim-dt-pareto/blob/main/results/accuracy.csv) compares 201 aligned sample times. [The CUDA coverage probe](https://github.com/cccjj55/cuda-omp-roofline/blob/main/docs/probe96.csv) captures a false pass when a preceding kernel left correct values in the output buffer.
+
+Two observations from the published results:
 
 1. **"Minutes" claims are about a specific task on a specific GPU.** None of the abstracts pin the GPU model,
    which is exactly why the numbers are hard to reuse.

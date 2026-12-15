@@ -3,7 +3,7 @@
 # Keep `hardware` honest: write "not pinned" when the source does not say.
 
 schema: 1
-updated: 2026-11-26
+updated: 2026-12-15
 
 claims:
   - id: isaacgym-anymal-minutes
@@ -46,16 +46,39 @@ claims:
     engine: MuJoCo 4.0.1 vs MJX on CPU
     task: cart-pole, dt=0.002, 200 steps per run, 8/32/64 environments
     claim: MuJoCo python loop flat at about 212k env-steps/s; MJX 317k / 450k / 522k at 8 / 32 / 64 envs
-    hardware: RTX 5070 Ti Laptop 12 GB, WSL2 Ubuntu 24.04, 24 cores (CPU-only run; no CUDA jaxlib)
+    hardware: WSL2 Ubuntu 24.04, CPU-only run (historical chart)
     source:
       type: repo
       title: sim-dt-pareto
       url: https://github.com/cccjj55/sim-dt-pareto
-    artifact: results/latest.md, results/accuracy.md
+    artifact: docs/throughput.svg
     label: MEASURED
     note: >
-      Shows the Python loop, not the integrator, was the limit at these sizes. Does not say anything
-      about GPU throughput, which is the row this repo is still missing.
+      CPU batching and initialization differ. This chart does not establish GPU throughput.
+
+  - id: rk4-grid-alignment
+    engine: MuJoCo 4.0.1 CPU
+    task: 2 s cart-pole RK4
+    claim: 5 ms step gives 0.880 mm RMSE vs 0.1 ms reference, over 201 aligned sample times
+    hardware: i7-14650HX, Windows, CPU
+    source:
+      type: repo
+      title: sim-dt-pareto
+      url: https://github.com/cccjj55/sim-dt-pareto/blob/6d267288a066696e90a12aff23ca07cd74c33073/results/accuracy.csv
+    artifact: results/accuracy.csv
+    label: MEASURED
+
+  - id: cuda-edge-tile
+    engine: CUDA 12.8 GEMM
+    task: 96 x 96 FP32
+    claim: 5120 unwritten cells before fix, 0 after repair with NaN prefill
+    hardware: RTX 5070 Ti Laptop GPU
+    source:
+      type: repo
+      title: cuda-omp-roofline
+      url: https://github.com/cccjj55/cuda-omp-roofline/blob/6ea8a05e180dcc8eb3474e16167e0da23228d599/docs/probe96.csv
+    artifact: docs/probe96.csv
+    label: MEASURED
 
   - id: envpool-mujoco-ant
     engine: EnvPool (C++ threadpool)
@@ -104,9 +127,9 @@ claims:
 
   - id: gpu-cg-crossover
     engine: GPU CG vs 12-thread CPU CG on one FEM matrix
-    task: 2D P1 Poisson, 159k and 638k DOF, tol 1e-10
+    task: 2D P1 Poisson, historical solve-only timing, recursive stopping test
     claim: >
-      GPU v1 (3 host syncs/iter) 2.07x at 638k DOF (465 vs 962 ms) and 0.44x at 159k DOF (147 vs 65 ms);
+      Historical solve times only. GPU v1 (3 host syncs/iter) 2.07x at 638k DOF (465 vs 962 ms) and 0.44x at 159k DOF (147 vs 65 ms);
       GPU v2 (device-resident loop, sync every 20 iters) hits 1.15x at 159k DOF (56 ms) and 2.91x at 638k DOF (331 ms);
       SpMV alone 392.9 GB/s equals measured device copy bandwidth 392.3 GB/s
     hardware: RTX 5070 Ti Laptop 12 GB, i7-14650HX 12 threads, nvcc 13.5
@@ -117,5 +140,7 @@ claims:
     artifact: docs/gpu_cg.svg
     label: MEASURED
     note: >
+      A later rerun at 638401 DOF failed a recomputed 1e-10 residual test (docs/strict_800.csv).
+      Do not interpret this as an equal-accuracy end-to-end speedup.
       Three dot-product round trips per iteration dominated when SpMV took 19 us; moving scalars and reductions
       onto the device flipped 159k DOF from 0.44x to 1.15x. Sustained SpMV drops from 392.9 to 192.8 GB/s after 3,000 reps.

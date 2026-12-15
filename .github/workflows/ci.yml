@@ -14,12 +14,18 @@ jobs:
         run: pip install pyyaml
       - name: Validate claims.yaml against the evidence rules
         run: python scripts/check_claims.py
-      - name: Every README table row must carry a label
+      - name: Check bad inputs and require a current chart
+        run: |
+          python -m unittest discover -s tests
+          python scripts/render_svg.py
+          git diff --exit-code -- docs/claims_overview.svg
+      - name: Check the benchmark table for missing labels
         run: |
           python - <<'EOF'
           import re, pathlib
           text = pathlib.Path('README.md').read_text(encoding='utf-8')
-          rows = [l for l in text.splitlines() if l.startswith('| ') and 'UPSTREAM' in l or 'MEASURED' in l and l.startswith('| ')]
-          assert rows, 'no labelled rows found in README.md'
+          table = text.split('## 1. Parallel simulation:',1)[1].split('## 2.',1)[0]
+          rows = [line for line in table.splitlines() if line.startswith('|')][2:]
+          assert rows and all(re.search(r'\|\s*`(UPSTREAM|3P|MEASURED)`\s*\|\s*$', row) for row in rows), rows
           print(f'ok: {len(rows)} labelled rows')
           EOF
